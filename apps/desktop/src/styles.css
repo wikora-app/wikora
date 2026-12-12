@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@theme {
+  --color-base: #0a0c12;
+  --color-panel: #0e111a;
+  --color-raised: #131824;
+  --color-line: #222b3e;
+  --color-accent: #7c5cff;
+  --color-agent: #38bdf8;
+  --color-muted: #8a93a8;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-base);
+  color: #e6ebf5;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: #263147;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Editor (CodeMirror) ocupando todo o espaço */
+.cm-editor {
+  height: 100%;
+  font-size: 14px;
+}
+.cm-scroller {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  line-height: 1.6;
+}
+.cm-content {
+  padding: 16px 0;
+}
+
+/* Visualização da nota */
+.md {
+  line-height: 1.7;
+  color: #cbd5e1;
+  max-width: 760px;
+}
+.md h1 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #f8fafc;
+  margin: 0 0 0.8rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--color-line);
+}
+.md h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin: 1.2rem 0 0.5rem;
+}
+.md h3,
+.md h4 {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  margin: 1rem 0 0.4rem;
+}
+.md p {
+  margin: 0 0 0.75rem;
+}
+.md ul {
+  list-style: disc;
+  padding-left: 1.4rem;
+  margin: 0 0 0.75rem;
+}
+.md li {
+  margin-bottom: 0.25rem;
+}
+.md code {
+  background: #1c2436;
+  color: #7dd3fc;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 0.86em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.md pre {
+  background: #0b0f19;
+  border: 1px solid var(--color-line);
+  padding: 12px;
+  border-radius: 8px;
+  overflow-x: auto;
+  margin: 0.75rem 0;
+}
+.md pre code {
+  background: transparent;
+  padding: 0;
+  color: #cbd5e1;
+}
+.md blockquote {
+  border-left: 3px solid var(--color-accent);
+  padding-left: 12px;
+  color: #94a3b8;
+  margin: 0.75rem 0;
+}
+.wikilink {
+  color: #c4b5fd;
+  background: rgba(124, 92, 255, 0.14);
+  border: 1px solid rgba(124, 92, 255, 0.3);
+  border-radius: 6px;
+  padding: 0 6px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.wikilink:hover {
+  background: rgba(124, 92, 255, 0.28);
+  color: #fff;
+}
+.wikilink .rel {
+  font-size: 0.72em;
+  margin-right: 5px;
+  font-weight: 600;
+}
+.wikilink.missing {
+  color: #fda4af;
+  background: rgba(240, 97, 109, 0.1);
+  border-style: dashed;
+  border-color: rgba(240, 97, 109, 0.45);
+}
