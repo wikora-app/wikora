@@ -70,7 +70,7 @@ meu-cofre/
     ├── config.toml        # configurações do cofre
     ├── index.db           # SQLite (FTS5 + embeddings), reconstruível
     ├── audit.jsonl        # log de auditoria append-only
-    └── proposals/         # edições de agentes aguardando revisão
+    └── proposals/         # edições de agentes aguardando revisão (decididas vão para proposals/archive/)
 ```
 
 ## 5. Formato de nota
@@ -150,6 +150,8 @@ tools = ["search", "read_note", "propose_write"]
 ```
 
 ### 7.4 Log de auditoria
+Implementado no `wikora-core`; formato completo das propostas e do log em `spec/propostas-e-auditoria.md`.
+
 JSONL append-only: `{ts, actor, tool, target, result, proposal_id}`. Alimenta *Request logs* e *Monitoring*.
 
 ## 8. Compile (Compilador de Conhecimento / LLM Wiki)
@@ -361,7 +363,7 @@ Página própria (**Grafo**, em WORKSPACE) e versões compactas no Filesystem, n
 | Fase | Entrega |
 |---|---|
 | **0 — Fundação** | Esta spec fechada, marca/domínio/organização registrados, licença, repositório, CI |
-| **1 — MVP desktop** | `wikora-core` (parser + links tipados), índice + busca, editor, backlinks, grafo, **MCP + caixa de revisão**, auditoria. Entregas: (a) índice SQLite e comando `wikora` no terminal (**feito**); (b) propostas e auditoria; (c) servidor `wikorad` com MCP e chaves de API; (d) aplicativo desktop (Tauri + React) |
+| **1 — MVP desktop** | `wikora-core` (parser + links tipados), índice + busca, editor, backlinks, grafo, **MCP + caixa de revisão**, auditoria. Entregas: (a) índice SQLite e comando `wikora` no terminal (**feito**); (b) propostas e auditoria, com `wikora propose`, `wikora review` e `wikora audit` (**feito**, formato em `spec/propostas-e-auditoria.md`); (c) servidor `wikorad` com MCP e chaves de API; (d) aplicativo desktop (Tauri + React) |
 | **2 — Agentes** | Chat, WikoraBot (Ollama), busca semântica, Uploads, Compile, Skills, Task Center completo, plugins, sync P2P |
 | **3 — Premium** | Site, contas, assinaturas (Stripe), sync em nuvem, IA hospedada, Users & Permissions de equipe |
 | **4 — Expansão** | Mobile, colaboração em tempo real, publicação web, importador do Obsidian (opcional) |

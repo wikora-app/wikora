@@ -13,7 +13,7 @@
 - **Compilador de Conhecimento.** O agente transforma material bruto (`raw/`) em notas ligadas, citando as fontes.
 - **Local primeiro.** Funciona offline e com modelos locais. A nuvem é opcional.
 
-A especificação completa está em [`docs/SPEC.md`](docs/SPEC.md). O formato de nota está em [`spec/formato-de-nota.md`](spec/formato-de-nota.md).
+A especificação completa está em [`docs/SPEC.md`](docs/SPEC.md). O formato de nota está em [`spec/formato-de-nota.md`](spec/formato-de-nota.md), e as propostas e a auditoria em [`spec/propostas-e-auditoria.md`](spec/propostas-e-auditoria.md).
 
 ## Estrutura do repositório
 
@@ -56,6 +56,9 @@ cd meu-cofre && wikora new "Escolha da stack" --type decision --tags arquitetura
 | `wikora lint` | Aponta links quebrados, títulos repetidos, notas órfãs, contradições e mais |
 | `wikora reindex` | Reconstrói o índice de busca (normalmente é automático) |
 | `wikora status` | Resumo do cofre |
+| `wikora propose new` / `propose edit` | Propõe criar ou editar uma nota, como um agente faria; nada é gravado até alguém aceitar |
+| `wikora review` | Lista as propostas; `review show` mostra o diff, `review accept` aplica e `review reject` descarta |
+| `wikora audit` | Log de auditoria: quem criou, propôs, aceitou ou rejeitou o quê |
 
 Os comandos acham o cofre subindo a partir da pasta atual; para outro lugar, use `--vault PASTA`. O índice fica em `.wikora/index.db`, é atualizado sozinho quando os arquivos mudam e pode ser apagado sem perda de dados.
 
