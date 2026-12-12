@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/desktop/src-tauri"]
+# O app desktop precisa das bibliotecas do sistema (WebKitGTK); fica fora do `cargo test` padrão
+# e tem um job próprio no CI.
+default-members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"

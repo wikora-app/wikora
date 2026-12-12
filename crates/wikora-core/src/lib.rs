@@ -21,6 +21,7 @@ pub mod diff;
 pub mod error;
 pub mod frontmatter;
 pub mod id;
+pub mod init;
 pub mod link;
 pub mod note;
 pub mod proposal;
@@ -31,6 +32,7 @@ pub use audit::{AuditEntry, AuditLog};
 pub use diff::{DiffLine, diff_lines, unified};
 pub use error::{Error, Result};
 pub use id::NoteId;
+pub use init::{CONFIG_FILE, DATA_DIR, InitReport, init_vault, is_vault, local_author};
 pub use link::{Link, LinkSource, LinkTarget, RelType, extract_links};
 pub use note::{AiInfo, Author, AuthorKind, DeclaredLink, Meta, Note, NoteType, Review, Status, Timestamp};
 pub use proposal::{

@@ -23,8 +23,10 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 ```bash
-cargo test --all
+cargo test
 ```
+
+Se mexer no aplicativo desktop, rode também `npm run build` em `apps/desktop` e `cargo clippy -p wikora-desktop --all-targets -- -D warnings`.
 
 4. Descreva no PR o que mudou e como testou.
 

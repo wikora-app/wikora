@@ -229,6 +229,13 @@ impl Index {
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
+    /// Todas as notas indexadas, em ordem de caminho.
+    pub fn notes(&self) -> Result<Vec<NoteRow>> {
+        let mut stmt = self.conn.prepare(&format!("{NOTE_SELECT} ORDER BY path"))?;
+        let rows = stmt.query_map([], note_row)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
     /// Nota pelo ID.
     pub fn get(&self, id: &str) -> Result<Option<NoteRow>> {
         let id = NoteId::parse(id).map(|i| i.to_string()).unwrap_or_else(|_| id.to_string());
@@ -457,6 +464,13 @@ mod tests {
         let out = idx.outgoing(&formato.id).unwrap();
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].rel, RelType::PartOf);
+    }
+
+    #[test]
+    fn lista_todas_as_notas_por_caminho() {
+        let notes = demo_index().notes().unwrap();
+        assert_eq!(notes.len(), 6);
+        assert_eq!(notes[0].path, "notes/arquitetura-do-wikora.md");
     }
 
     #[test]

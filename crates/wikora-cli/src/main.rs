@@ -10,7 +10,7 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use wikora_core::{
     AuditEntry, AuditLog, Author, Note, NoteId, NoteType, ProposalStore, Severity, Vault, frontmatter,
-    list_note_files, slugify,
+    init_vault, slugify,
 };
 use wikora_index::{DATA_DIR, Freshness, Index};
 use wikora_server::{AgentRegistry, HttpServer, McpSession, Scope, Service, serve_stdio};
@@ -273,42 +273,13 @@ fn vault_root(explicit: &Option<PathBuf>, require_vault: bool) -> Result<PathBuf
 }
 
 fn init(dir: &Path) -> CmdResult {
-    let data = dir.join(DATA_DIR);
-    if data.join("config.toml").exists() {
+    let report = init_vault(dir, &resolve_author(None)?).map_err(err)?;
+    if report.already {
         println!("{} já é um cofre do Wikora. Nada foi alterado.", dir.display());
         return Ok(0);
     }
-    for sub in ["notes", "raw", DATA_DIR] {
-        fs::create_dir_all(dir.join(sub))
-            .map_err(|e| format!("não consegui criar {}: {e}", dir.join(sub).display()))?;
-    }
-    write(&data.join("config.toml"), "# Configuração do cofre Wikora\nversion = 1\n")?;
-    write(&data.join(".gitignore"), "# O índice é reconstruído a partir das notas\nindex.db\nindex.db-*\n")?;
-
-    let mut created = Vec::new();
-    if list_note_files(dir).map_err(|e| e.to_string())?.is_empty() {
-        let author = resolve_author(None)?;
-        let welcome = Note::new(
-            "Bem-vindo ao Wikora",
-            NoteType::Note,
-            author.clone(),
-            "# Bem-vindo ao Wikora\n\nEste é o seu cofre. Cada nota é um arquivo `.md` na pasta `notes/`, e você pode editá-las em qualquer editor.\n\n- Para ligar ideias com significado, veja [[depends-on::Links tipados]].\n- Material bruto (PDFs, artigos, transcrições) vai em `raw/`.\n- Comandos úteis: `wikora new`, `wikora search`, `wikora links` e `wikora lint`.\n",
-        );
-        let typed = Note::new(
-            "Links tipados",
-            NoteType::Note,
-            author,
-            "# Links tipados\n\nAlém do link simples entre colchetes duplos, você pode dizer **como** as notas se relacionam, escrevendo a relação antes do título, por exemplo `depends-on::Outra nota`.\n\nRelações: `related`, `depends-on`, `supports`, `contradicts`, `derived-from`, `part-of`, `supersedes` e `answers`.\n\nEsta nota faz [[part-of::Bem-vindo ao Wikora]].\n",
-        );
-        for (note, file) in [(welcome, "bem-vindo-ao-wikora.md"), (typed, "links-tipados.md")] {
-            let path = dir.join("notes").join(file);
-            write(&path, &note.render().map_err(|e| e.to_string())?)?;
-            created.push(path);
-        }
-    }
-
     println!("Cofre criado em {}", dir.display());
-    for p in &created {
+    for p in &report.created_notes {
         println!("  nota: {}", p.strip_prefix(dir).unwrap_or(p).display());
     }
     println!(
