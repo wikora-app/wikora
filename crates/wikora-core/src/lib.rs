@@ -27,4 +27,7 @@ pub use error::{Error, Result};
 pub use id::NoteId;
 pub use link::{Link, LinkSource, LinkTarget, RelType, extract_links};
 pub use note::{AiInfo, Author, AuthorKind, DeclaredLink, Meta, Note, NoteType, Review, Status, Timestamp};
-pub use vault::{Diagnostic, Edge, Graph, Severity, Unresolved, UnresolvedKind, Vault, VaultNote};
+pub use vault::{
+    Diagnostic, Edge, Graph, NoteFile, Severity, Unresolved, UnresolvedKind, Vault, VaultNote,
+    list_note_files,
+};

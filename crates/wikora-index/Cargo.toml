@@ -1,0 +1,16 @@
+[package]
+name = "wikora-index"
+version = "0.0.1"
+description = "Índice SQLite do Wikora: busca de texto (FTS5), links e backlinks, reconstruível a partir dos arquivos"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+rusqlite = { version = "0.40.2", features = ["bundled"] }
+thiserror = "2.0.21"
+wikora-core = { path = "../wikora-core" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
