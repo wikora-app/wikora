@@ -10,9 +10,10 @@ use std::time::Instant;
 use clap::{Parser, Subcommand};
 use wikora_core::{
     AuditEntry, AuditLog, Author, Note, NoteId, NoteType, ProposalStore, Severity, Vault, frontmatter,
-    list_note_files,
+    list_note_files, slugify,
 };
 use wikora_index::{DATA_DIR, Freshness, Index};
+use wikora_server::{AgentRegistry, HttpServer, McpSession, Scope, Service, serve_stdio};
 
 #[derive(Parser)]
 #[command(
@@ -90,6 +91,47 @@ enum Cmd {
         /// Número máximo de entradas
         #[arg(long, default_value_t = 20)]
         limit: usize,
+    },
+    /// Gerencia os agentes de IA que podem se conectar ao cofre (chaves de API)
+    Agent {
+        #[command(subcommand)]
+        action: AgentCmd,
+    },
+    /// Servidor MCP pela entrada e saída padrão, para clientes como o Claude (usa WIKORA_AGENT_ID e WIKORA_API_KEY)
+    Mcp,
+    /// Servidor HTTP local com a API e o MCP em /v1/mcp
+    Serve {
+        /// Endereço de escuta (padrão: só este computador)
+        #[arg(long, default_value = "127.0.0.1")]
+        host: String,
+        /// Porta
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+        /// Permite ouvir em endereços acessíveis por outros computadores (use HTTPS na frente)
+        #[arg(long)]
+        allow_remote: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AgentCmd {
+    /// Cria um agente e mostra a chave de API (uma única vez) e a configuração para conectar
+    Add {
+        /// Nome do agente (letras, números, `-` ou `_`)
+        name: String,
+        /// Permissões separadas por vírgula: read, propose
+        #[arg(long, value_delimiter = ',', default_value = "read,propose")]
+        scopes: Vec<String>,
+        /// Pastas que o agente pode ver e onde pode propor, separadas por vírgula (padrão: cofre inteiro)
+        #[arg(long, value_delimiter = ',')]
+        paths: Vec<String>,
+    },
+    /// Lista os agentes do cofre
+    List,
+    /// Revoga um agente: a chave para de funcionar na hora
+    Revoke {
+        /// ID ou nome do agente
+        agent: String,
     },
 }
 
@@ -191,6 +233,11 @@ fn run(cli: Cli) -> CmdResult {
         Cmd::Propose { action } => propose(&vault_root(&cli.vault, true)?, action),
         Cmd::Review { action } => review(&vault_root(&cli.vault, true)?, action.unwrap_or(ReviewCmd::List)),
         Cmd::Audit { limit } => audit(&vault_root(&cli.vault, true)?, limit),
+        Cmd::Agent { action } => agent(&vault_root(&cli.vault, true)?, action),
+        Cmd::Mcp => mcp(&vault_root(&cli.vault, true)?),
+        Cmd::Serve { host, port, allow_remote } => {
+            serve(&vault_root(&cli.vault, true)?, &host, port, allow_remote)
+        }
     }
 }
 
@@ -436,7 +483,7 @@ fn propose(root: &Path, action: ProposeCmd) -> CmdResult {
                 Note::new(&title, kind, actor.clone(), body.unwrap_or_else(|| format!("# {title}\n\n")));
             note.meta.tags = clean_tags(tags);
             let content = note.render().map_err(err)?;
-            let rel = free_note_path(root, &store, &slugify(&title))?;
+            let rel = store.free_note_path("notes", &slugify(&title)).map_err(err)?;
             store.propose_create(&actor, &summary, &rel, &content).map_err(err)?
         }
         ProposeCmd::Edit { note, body, body_file, actor, summary } => {
@@ -447,16 +494,7 @@ fn propose(root: &Path, action: ProposeCmd) -> CmdResult {
             let abs = root.join(&row.path);
             let current =
                 fs::read_to_string(&abs).map_err(|e| format!("não consegui ler {}: {e}", abs.display()))?;
-            let (_, old_body) = frontmatter::split(&current).map_err(err)?;
-            let offset = old_body.as_ptr() as usize - current.as_ptr() as usize;
-            let mut new_body = body;
-            if !new_body.starts_with('\n') {
-                new_body.insert(0, '\n');
-            }
-            if !new_body.ends_with('\n') {
-                new_body.push('\n');
-            }
-            let content = format!("{}{new_body}", &current[..offset]);
+            let content = frontmatter::replace_body(&current, &body).map_err(err)?;
             let id = NoteId::parse(&row.id).map_err(err)?;
             store.propose_update(&actor, &summary, &id, &content).map_err(err)?
         }
@@ -557,20 +595,6 @@ fn one_note(index: &Index, ident: &str) -> Result<wikora_index::NoteRow, String>
     }
 }
 
-/// Caminho livre para uma nota nova: nem existe no disco nem já foi proposto.
-fn free_note_path(root: &Path, store: &ProposalStore, slug: &str) -> Result<String, String> {
-    let taken: Vec<String> =
-        store.pending().map_err(err)?.iter().map(|p| p.change.path().to_string()).collect();
-    let mut i = 1;
-    loop {
-        let rel = if i == 1 { format!("notes/{slug}.md") } else { format!("notes/{slug}-{i}.md") };
-        if !root.join(&rel).exists() && !taken.contains(&rel) {
-            return Ok(rel);
-        }
-        i += 1;
-    }
-}
-
 fn read_body(body: Option<String>, file: Option<PathBuf>) -> Result<Option<String>, String> {
     if body.is_some() {
         return Ok(body);
@@ -611,6 +635,113 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+fn agent(root: &Path, action: AgentCmd) -> CmdResult {
+    let registry = AgentRegistry::for_vault(root);
+    match action {
+        AgentCmd::Add { name, scopes, paths } => {
+            let scopes =
+                scopes.iter().map(|s| Scope::parse(s)).collect::<Result<Vec<_>, _>>().map_err(err)?;
+            let (a, key) = registry.add(&name, &scopes, &paths).map_err(err)?;
+            let abs = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+            let scopes_txt = a.scopes.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
+            println!("Agente criado: {}", a.name);
+            println!("  ID:          {}", a.id);
+            println!("  Chave:       {key}");
+            println!("  Permissões:  {scopes_txt}");
+            if !a.paths.is_empty() {
+                println!("  Pastas:      {}", a.paths.join(", "));
+            }
+            println!(
+                "\nA chave aparece só agora: guarde num lugar seguro e nunca a coloque num repositório."
+            );
+            let stdio = serde_json::json!({
+                "mcpServers": { "wikora": {
+                    "command": "wikora",
+                    "args": ["mcp", "--vault", abs.display().to_string()],
+                    "env": { "WIKORA_AGENT_ID": a.id, "WIKORA_API_KEY": key }
+                } }
+            });
+            let http = serde_json::json!({
+                "mcpServers": { "wikora": {
+                    "type": "http",
+                    "url": "http://127.0.0.1:8765/v1/mcp",
+                    "headers": { "Authorization": format!("Bearer {key}"), "X-Agent-Id": a.id }
+                } }
+            });
+            println!("\nConectar pelo terminal (stdio) — configuração para clientes MCP:");
+            println!("{}", serde_json::to_string_pretty(&stdio).map_err(err)?);
+            println!("\nConectar por HTTP (com `wikora serve` rodando):");
+            println!("{}", serde_json::to_string_pretty(&http).map_err(err)?);
+            Ok(0)
+        }
+        AgentCmd::List => {
+            let agents = registry.list().map_err(err)?;
+            if agents.is_empty() {
+                println!("Nenhum agente. Crie um com: wikora agent add <nome>");
+                return Ok(0);
+            }
+            for a in &agents {
+                let scopes = a.scopes.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
+                let used = a.last_used.as_deref().unwrap_or("nunca");
+                let state = if a.revoked { "  [revogado]" } else { "" };
+                let paths = if a.paths.is_empty() {
+                    String::new()
+                } else {
+                    format!("  pastas: {}", a.paths.join(", "))
+                };
+                println!(
+                    "{}  {}  {scopes}  chave {}  último uso: {used}{paths}{state}",
+                    a.id, a.name, a.key_hint
+                );
+            }
+            Ok(0)
+        }
+        AgentCmd::Revoke { agent } => {
+            let a = registry.revoke(&agent).map_err(err)?;
+            println!("Agente revogado: {} ({}). A chave parou de funcionar.", a.name, a.id);
+            Ok(0)
+        }
+    }
+}
+
+fn mcp(root: &Path) -> CmdResult {
+    let id = env::var("WIKORA_AGENT_ID").unwrap_or_default();
+    let key = env::var("WIKORA_API_KEY").unwrap_or_default();
+    let service = Service::new(root);
+    let agent = AgentRegistry::for_vault(root).authenticate(&id, &key).map_err(|failure| {
+        service.audit_denied(if id.is_empty() { "desconhecido" } else { &id }, "mcp stdio", failure.detail());
+        "credenciais inválidas ou revogadas. Defina WIKORA_AGENT_ID e WIKORA_API_KEY com os valores de `wikora agent add`.".to_string()
+    })?;
+    eprintln!("wikora mcp: conectado como agent:{} ao cofre {}", agent.name, root.display());
+    let session = McpSession::new(&service, agent);
+    serve_stdio(&session, std::io::stdin().lock(), std::io::stdout().lock()).map_err(err)?;
+    Ok(0)
+}
+
+fn serve(root: &Path, host: &str, port: u16, allow_remote: bool) -> CmdResult {
+    let local_only = wikora_server::http::is_loopback_host(host);
+    if !local_only && !allow_remote {
+        return Err(format!(
+            "o endereço {host} deixa outros computadores acessarem o cofre. Se é isso mesmo, use --allow-remote e coloque HTTPS na frente (um túnel ou proxy reverso)."
+        ));
+    }
+    let addr = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let server = HttpServer::bind(root, &addr).map_err(err)?;
+    let local = server.local_addr().map(|a| a.to_string()).unwrap_or(addr);
+    println!("Wikora servindo o cofre {}", root.display());
+    println!("  API: http://{local}/v1   ·   MCP: http://{local}/v1/mcp");
+    if !local_only {
+        println!("  Atenção: aceitando conexões de outros computadores. Use HTTPS na frente deste endereço.");
+    }
+    println!("Ctrl+C para parar.");
+    server.run();
+    Ok(0)
+}
+
 fn open_fresh(root: &Path) -> Result<(Index, Freshness), String> {
     let mut index = Index::open(root).map_err(|e| e.to_string())?;
     let fresh = index.ensure_fresh(root).map_err(|e| e.to_string())?;
@@ -641,48 +772,9 @@ fn unique_path(dir: &Path, slug: &str) -> PathBuf {
     path
 }
 
-/// Nome de arquivo a partir do título: minúsculas, sem acentos, palavras separadas por `-`.
-fn slugify(title: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for c in title.chars().map(fold_accent) {
-        if c.is_ascii_alphanumeric() {
-            out.push(c.to_ascii_lowercase());
-            dash = false;
-        } else if !dash && !out.is_empty() {
-            out.push('-');
-            dash = true;
-        }
-    }
-    let slug: String = out.trim_end_matches('-').chars().take(80).collect();
-    let slug = slug.trim_end_matches('-').to_string();
-    if slug.is_empty() { "nota".into() } else { slug }
-}
-
-fn fold_accent(c: char) -> char {
-    match c {
-        'á' | 'à' | 'â' | 'ã' | 'ä' | 'Á' | 'À' | 'Â' | 'Ã' | 'Ä' => 'a',
-        'é' | 'è' | 'ê' | 'ë' | 'É' | 'È' | 'Ê' | 'Ë' => 'e',
-        'í' | 'ì' | 'î' | 'ï' | 'Í' | 'Ì' | 'Î' | 'Ï' => 'i',
-        'ó' | 'ò' | 'ô' | 'õ' | 'ö' | 'Ó' | 'Ò' | 'Ô' | 'Õ' | 'Ö' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' | 'Ú' | 'Ù' | 'Û' | 'Ü' => 'u',
-        'ç' | 'Ç' => 'c',
-        'ñ' | 'Ñ' => 'n',
-        other => other,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slug_sem_acentos_e_pontuacao() {
-        assert_eq!(slugify("Reunião de Planejamento: 2026!"), "reuniao-de-planejamento-2026");
-        assert_eq!(slugify("  Ação & Reação  "), "acao-reacao");
-        assert_eq!(slugify("???"), "nota");
-        assert!(slugify(&"a".repeat(200)).len() <= 80);
-    }
 
     #[test]
     fn autor_explicito_ou_padrao() {

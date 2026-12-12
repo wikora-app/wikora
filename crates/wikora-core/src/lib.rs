@@ -24,6 +24,7 @@ pub mod id;
 pub mod link;
 pub mod note;
 pub mod proposal;
+pub mod slug;
 pub mod vault;
 
 pub use audit::{AuditEntry, AuditLog};
@@ -35,6 +36,7 @@ pub use note::{AiInfo, Author, AuthorKind, DeclaredLink, Meta, Note, NoteType, R
 pub use proposal::{
     Change, Decision, Proposal, ProposalStatus, ProposalStore, content_hash, set_review, validate_note_path,
 };
+pub use slug::slugify;
 pub use vault::{
     Diagnostic, Edge, Graph, NoteFile, Severity, Unresolved, UnresolvedKind, Vault, VaultNote,
     list_note_files,

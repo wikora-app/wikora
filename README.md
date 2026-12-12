@@ -20,6 +20,7 @@ A especificação completa está em [`docs/SPEC.md`](docs/SPEC.md). O formato de
 ```
 crates/wikora-core/   núcleo: formato de nota, links tipados, grafo e lint
 crates/wikora-index/  índice SQLite: busca de texto (FTS5), links e backlinks
+crates/wikora-server/ conexão de agentes: chaves de API, MCP e API HTTP local
 crates/wikora-cli/    o comando `wikora`
 docs/SPEC.md          especificação do produto
 spec/                 especificações técnicas (formato de nota)
@@ -27,7 +28,7 @@ examples/cofre-demo/  cofre de exemplo usado nos testes
 prototype/            protótipo de interface em HTML (referência visual)
 ```
 
-As próximas pastas (`apps/desktop`, `apps/web`, `crates/wikora-server`…) entram nas próximas entregas, conforme o roadmap da SPEC.
+As próximas pastas (`apps/desktop`, `apps/web`…) entram nas próximas entregas, conforme o roadmap da SPEC.
 
 ## Usar no terminal
 
@@ -59,8 +60,25 @@ cd meu-cofre && wikora new "Escolha da stack" --type decision --tags arquitetura
 | `wikora propose new` / `propose edit` | Propõe criar ou editar uma nota, como um agente faria; nada é gravado até alguém aceitar |
 | `wikora review` | Lista as propostas; `review show` mostra o diff, `review accept` aplica e `review reject` descarta |
 | `wikora audit` | Log de auditoria: quem criou, propôs, aceitou ou rejeitou o quê |
+| `wikora agent add <nome>` | Cria um agente de IA com chave de API (mostrada uma vez) e imprime a configuração para conectar; também `agent list` e `agent revoke` |
+| `wikora mcp` | Servidor MCP pelo terminal, para clientes como o Claude |
+| `wikora serve` | Servidor HTTP local (API e MCP em `/v1/mcp`), só para este computador por padrão |
 
 Os comandos acham o cofre subindo a partir da pasta atual; para outro lugar, use `--vault PASTA`. O índice fica em `.wikora/index.db`, é atualizado sozinho quando os arquivos mudam e pode ser apagado sem perda de dados.
+
+## Conectar um agente de IA
+
+1. Crie o agente e guarde a chave (ela aparece só uma vez):
+
+```bash
+wikora agent add claude
+```
+
+2. Cole no seu cliente MCP a configuração que o comando imprime. Pelo terminal, o cliente roda `wikora mcp` com `WIKORA_AGENT_ID` e `WIKORA_API_KEY`; por HTTP, rode `wikora serve` e use `http://127.0.0.1:8765/v1/mcp` com os cabeçalhos `Authorization: Bearer …` e `X-Agent-Id: …`.
+
+3. O agente busca, lê e segue links; quando quiser escrever, cria uma **proposta** que você revisa com `wikora review`. Tudo fica em `wikora audit`.
+
+Detalhes e formato em [`spec/conexao-de-agentes.md`](spec/conexao-de-agentes.md).
 
 ## Para desenvolver
 
