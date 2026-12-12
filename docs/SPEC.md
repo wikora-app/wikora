@@ -130,7 +130,7 @@ O agente usa o tipo para raciocinar (ex.: "liste o que contradiz esta decisão")
 
 ### 7.1 Servidor MCP embutido
 Ferramentas expostas (stdio e HTTP):
-`search`, `semantic_search`, `read_note`, `list_backlinks`, `list_links(rel)`, `propose_write`, `propose_patch`, `create_task`, `read_memory`, `append_memory`.
+Implementadas (entrega 1c): `search`, `read_note`, `list_links`, `list_backlinks`, `propose_write`, `propose_edit` e `vault_status`. Previstas: `semantic_search`, `create_task`, `read_memory` e `append_memory`. Detalhes em `spec/conexao-de-agentes.md`.
 
 Agentes **não escrevem direto**: chamam `propose_*`, que cria uma proposta em `.wikora/proposals/`.
 
@@ -176,7 +176,7 @@ Um agente se conecta ao Wikora com **três credenciais**:
 
 | Item | Formato | Função |
 |---|---|---|
-| **URL** | `https://seu-servidor/v1` | Endereço do `wikorad`. Remoto: **somente HTTPS** (TLS 1.2+). Local: `https://127.0.0.1:PORTA` com certificado gerado pelo app (HTTP só em loopback, se habilitado) |
+| **URL** | `http://127.0.0.1:8765/v1` (local) | Endereço do servidor (`wikora serve`). Por padrão só aceita conexões deste computador; para acesso remoto, `--allow-remote` com **HTTPS** na frente (túnel ou proxy). TLS próprio ainda não implementado |
 | **ID do agente** | `agt_<ULID>` | Identifica o agente e liga às permissões dele no `config.toml` |
 | **API Key** | `wk_live_<32 bytes em base64url>` (ou `wk_test_`) | Segredo, **exibido uma única vez**; o servidor guarda só o hash |
 
@@ -190,9 +190,9 @@ X-Agent-Id: agt_...
 - Chave presa ao ID: só vale para o agente que a criou.
 - Prefixo (`wk_live_`/`wk_test_`) permite detecção por scanners de segredo.
 
-Endpoints previstos: `GET /v1/health`, `GET /v1/whoami` (valida a conexão e devolve agente e permissões), `POST /v1/mcp` (MCP por HTTP), `/v1/notes`, `/v1/search`, `/v1/proposals`.
+Endpoints (implementados): `GET /v1/health`, `GET /v1/whoami` (valida a conexão e devolve agente e permissões), `POST /v1/mcp` (MCP por HTTP), `GET /v1/search` e `GET /v1/notes/<título ou ID>`. Previsto: `/v1/proposals`.
 
-Segurança: hash comparado em tempo constante; escopos (leitura, proposta, tarefas); validade opcional, rotação e revogação imediata; limite de requisições por agente; lista opcional de IPs; CORS restrito; toda requisição (aceita ou negada) vai para o `audit.jsonl`. Chaves de provedores de modelo ficam no chaveiro do sistema operacional.
+Segurança (implementado): hash SHA-256 comparado em tempo constante; escopos `read` e `propose`; pastas liberadas por agente; revogação imediata; recusa de `Origin` não local; limite de 1 MB por pedido; toda requisição (aceita, negada ou com erro) vai para o `audit.jsonl`. Previsto: validade e rotação de chaves, limite de requisições por agente, lista de IPs. Chaves de provedores de modelo ficarão no chaveiro do sistema operacional.
 
 Interface (Connection Settings): botão **Conectar agente** (gera ID e chave e mostra a chave uma vez), URL com trechos de configuração para Claude Code, Claude Desktop e outros clientes MCP, **Testar conexão**, lista de agentes (último uso, escopos) e **Revogar**.
 
@@ -287,7 +287,7 @@ Instalação: script instalador, Homebrew, winget/scoop, `.deb`/AppImage ou `car
 ```
 wikora init ~/meu-cofre         # cria o cofre (notes/, raw/, .wikora/)
 wikora                          # numa pasta de cofre: sobe o servidor local e abre o app
-wikora serve                    # só o servidor, sem interface (ex.: VPS)
+wikora serve                    # servidor HTTP local (API + MCP em /v1/mcp)
 wikora agent add claude         # gera ID + API Key (mostra uma vez) e o trecho de config MCP
 wikora mcp                      # modo stdio para clientes MCP
 wikora compile raw/artigo.pdf   # roda o Compile e gera propostas
@@ -363,7 +363,7 @@ Página própria (**Grafo**, em WORKSPACE) e versões compactas no Filesystem, n
 | Fase | Entrega |
 |---|---|
 | **0 — Fundação** | Esta spec fechada, marca/domínio/organização registrados, licença, repositório, CI |
-| **1 — MVP desktop** | `wikora-core` (parser + links tipados), índice + busca, editor, backlinks, grafo, **MCP + caixa de revisão**, auditoria. Entregas: (a) índice SQLite e comando `wikora` no terminal (**feito**); (b) propostas e auditoria, com `wikora propose`, `wikora review` e `wikora audit` (**feito**, formato em `spec/propostas-e-auditoria.md`); (c) servidor `wikorad` com MCP e chaves de API; (d) aplicativo desktop (Tauri + React) |
+| **1 — MVP desktop** | `wikora-core` (parser + links tipados), índice + busca, editor, backlinks, grafo, **MCP + caixa de revisão**, auditoria. Entregas: (a) índice SQLite e comando `wikora` no terminal (**feito**); (b) propostas e auditoria, com `wikora propose`, `wikora review` e `wikora audit` (**feito**, formato em `spec/propostas-e-auditoria.md`); (c) servidor com MCP (terminal e HTTP local) e chaves de API: `wikora agent`, `wikora mcp` e `wikora serve` (**feito**, detalhes em `spec/conexao-de-agentes.md`); (d) aplicativo desktop (Tauri + React) |
 | **2 — Agentes** | Chat, WikoraBot (Ollama), busca semântica, Uploads, Compile, Skills, Task Center completo, plugins, sync P2P |
 | **3 — Premium** | Site, contas, assinaturas (Stripe), sync em nuvem, IA hospedada, Users & Permissions de equipe |
 | **4 — Expansão** | Mobile, colaboração em tempo real, publicação web, importador do Obsidian (opcional) |

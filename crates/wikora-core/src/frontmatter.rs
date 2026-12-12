@@ -21,6 +21,20 @@ pub fn split(text: &str) -> Result<(&str, &str), Error> {
     Err(Error::UnterminatedFrontmatter)
 }
 
+/// Troca o corpo de uma nota mantendo o frontmatter exatamente como está (sem regravar o YAML).
+pub fn replace_body(text: &str, new_body: &str) -> Result<String, Error> {
+    let (_, body) = split(text)?;
+    let offset = body.as_ptr() as usize - text.as_ptr() as usize;
+    let mut new_body = new_body.to_string();
+    if !new_body.starts_with('\n') {
+        new_body.insert(0, '\n');
+    }
+    if !new_body.ends_with('\n') {
+        new_body.push('\n');
+    }
+    Ok(format!("{}{new_body}", &text[..offset]))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -43,6 +57,13 @@ mod tests {
     fn corpo_pode_ter_linhas_tracejadas() {
         let (_, b) = split("---\na: 1\n---\ntexto\n---\noutro\n").unwrap();
         assert_eq!(b, "texto\n---\noutro\n");
+    }
+
+    #[test]
+    fn troca_o_corpo_sem_mexer_no_frontmatter() {
+        let t = "---\ntags: [a, b]\n---\n\nvelho\n";
+        assert_eq!(replace_body(t, "novo").unwrap(), "---\ntags: [a, b]\n---\n\nnovo\n");
+        assert!(replace_body("sem frontmatter", "x").is_err());
     }
 
     #[test]

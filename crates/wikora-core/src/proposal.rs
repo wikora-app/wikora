@@ -184,6 +184,22 @@ impl ProposalStore {
         self.store_new(actor, summary, change)
     }
 
+    /// Caminho livre na pasta `dir` (relativa ao cofre) para uma nota nova: nem existe no disco
+    /// nem já foi proposto.
+    pub fn free_note_path(&self, dir: &str, slug: &str) -> Result<String> {
+        let dir = dir.trim().trim_matches('/');
+        let base = if dir.is_empty() { String::new() } else { format!("{dir}/") };
+        let taken: Vec<String> = self.pending()?.iter().map(|p| p.change.path().to_string()).collect();
+        let mut i = 1;
+        loop {
+            let rel = if i == 1 { format!("{base}{slug}.md") } else { format!("{base}{slug}-{i}.md") };
+            if !self.root.join(&rel).exists() && !taken.contains(&rel) {
+                return Ok(rel);
+            }
+            i += 1;
+        }
+    }
+
     /// Propostas pendentes, da mais antiga para a mais nova.
     pub fn pending(&self) -> Result<Vec<Proposal>> {
         read_all(&self.dir)
