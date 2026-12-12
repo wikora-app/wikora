@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 use crate::error::{Error, Result};
 use crate::id::NoteId;
@@ -106,7 +107,24 @@ impl Vault {
     pub fn open(root: impl AsRef<Path>) -> Result<Vault> {
         let root = root.as_ref();
         let mut vault = Vault { root: root.to_path_buf(), ..Vault::default() };
-        walk(root, root, &mut vault)?;
+        for file in list_note_files(root)? {
+            let rel = file.path;
+            let text = match fs::read_to_string(root.join(&rel)) {
+                Ok(t) => t,
+                Err(e) => {
+                    vault.issues.push(LoadIssue {
+                        path: rel,
+                        message: format!("não foi possível ler o arquivo: {e}"),
+                    });
+                    continue;
+                }
+            };
+            match Note::parse(&text) {
+                Ok(note) => vault.notes.push(VaultNote { path: rel, note }),
+                Err(Error::MissingFrontmatter) => vault.skipped.push(rel),
+                Err(e) => vault.issues.push(LoadIssue { path: rel, message: e.to_string() }),
+            }
+        }
         vault.notes.sort_by(|a, b| a.path.cmp(&b.path));
         vault.issues.sort_by(|a, b| a.path.cmp(&b.path));
         vault.skipped.sort();
@@ -292,11 +310,31 @@ impl Vault {
     }
 }
 
-fn walk(root: &Path, dir: &Path, vault: &mut Vault) -> Result<()> {
+/// Arquivo `.md` candidato a nota, com metadados do sistema de arquivos.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoteFile {
+    /// Caminho relativo à raiz do cofre.
+    pub path: PathBuf,
+    pub size: u64,
+    /// Última modificação, em nanossegundos desde 1970 (0 se o sistema não informar).
+    pub modified_ns: u128,
+}
+
+/// Lista os arquivos `.md` do cofre, com as mesmas regras de [`Vault::open`]: ignora pastas
+/// ocultas, `raw/`, `target/`, `node_modules/` e links simbólicos. Não lê o conteúdo, então é
+/// barato o bastante para saber se o índice está desatualizado.
+pub fn list_note_files(root: impl AsRef<Path>) -> Result<Vec<NoteFile>> {
+    let root = root.as_ref();
+    let mut out = Vec::new();
+    collect(root, root, &mut out)?;
+    out.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(out)
+}
+
+fn collect(root: &Path, dir: &Path, out: &mut Vec<NoteFile>) -> Result<()> {
     let io = |path: &Path, source| Error::Io { path: path.to_path_buf(), source };
-    let mut entries: Vec<_> =
+    let entries: Vec<_> =
         fs::read_dir(dir).map_err(|e| io(dir, e))?.collect::<std::io::Result<_>>().map_err(|e| io(dir, e))?;
-    entries.sort_by_key(|e| e.file_name());
     for entry in entries {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -308,24 +346,20 @@ fn walk(root: &Path, dir: &Path, vault: &mut Vault) -> Result<()> {
             if name.starts_with('.') || IGNORED_DIRS.contains(&name.as_str()) {
                 continue;
             }
-            walk(root, &path, vault)?;
+            collect(root, &path, out)?;
         } else if path.extension().is_some_and(|e| e == "md") {
-            let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-            let text = match fs::read_to_string(&path) {
-                Ok(t) => t,
-                Err(e) => {
-                    vault.issues.push(LoadIssue {
-                        path: rel,
-                        message: format!("não foi possível ler o arquivo: {e}"),
-                    });
-                    continue;
-                }
-            };
-            match Note::parse(&text) {
-                Ok(note) => vault.notes.push(VaultNote { path: rel, note }),
-                Err(Error::MissingFrontmatter) => vault.skipped.push(rel),
-                Err(e) => vault.issues.push(LoadIssue { path: rel, message: e.to_string() }),
-            }
+            let meta = entry.metadata().map_err(|e| io(&path, e))?;
+            let modified_ns = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            out.push(NoteFile {
+                path: path.strip_prefix(root).unwrap_or(&path).to_path_buf(),
+                size: meta.len(),
+                modified_ns,
+            });
         }
     }
     Ok(())

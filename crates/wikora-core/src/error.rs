@@ -19,6 +19,8 @@ pub enum Error {
     InvalidTimestamp(String),
     #[error("autor inválido (esperado `human:<nome>` ou `agent:<nome>`): {0:?}")]
     InvalidAuthor(String),
+    #[error("tipo de nota desconhecido: {0:?} (use note, person, project, decision, source, task ou memory)")]
+    UnknownNoteType(String),
     #[error("tipo de relação desconhecido: {0:?}")]
     UnknownRelation(String),
     #[error("erro de E/S em {path}: {source}")]

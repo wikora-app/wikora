@@ -25,6 +25,38 @@ pub enum NoteType {
     Memory,
 }
 
+impl NoteType {
+    pub const ALL: [NoteType; 7] = [
+        NoteType::Note,
+        NoteType::Person,
+        NoteType::Project,
+        NoteType::Decision,
+        NoteType::Source,
+        NoteType::Task,
+        NoteType::Memory,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NoteType::Note => "note",
+            NoteType::Person => "person",
+            NoteType::Project => "project",
+            NoteType::Decision => "decision",
+            NoteType::Source => "source",
+            NoteType::Task => "task",
+            NoteType::Memory => "memory",
+        }
+    }
+}
+
+impl FromStr for NoteType {
+    type Err = Error;
+    fn from_str(s: &str) -> Result<Self> {
+        let s = s.trim().to_ascii_lowercase();
+        NoteType::ALL.into_iter().find(|k| k.as_str() == s).ok_or(Error::UnknownNoteType(s))
+    }
+}
+
 /// Situação da nota.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,6 +65,16 @@ pub enum Status {
     #[default]
     Active,
     Archived,
+}
+
+impl Status {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Status::Draft => "draft",
+            Status::Active => "active",
+            Status::Archived => "archived",
+        }
+    }
 }
 
 /// Quem escreveu a nota.
@@ -390,6 +432,15 @@ mod tests {
         ] {
             assert!(Note::parse(&SAMPLE.replace(de, para)).is_err(), "{para}");
         }
+    }
+
+    #[test]
+    fn tipos_de_nota_ida_e_volta() {
+        for k in NoteType::ALL {
+            assert_eq!(k.as_str().parse::<NoteType>().unwrap(), k);
+        }
+        assert!("invento".parse::<NoteType>().is_err());
+        assert_eq!(Status::Archived.as_str(), "archived");
     }
 
     #[test]

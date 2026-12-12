@@ -361,7 +361,7 @@ Página própria (**Grafo**, em WORKSPACE) e versões compactas no Filesystem, n
 | Fase | Entrega |
 |---|---|
 | **0 — Fundação** | Esta spec fechada, marca/domínio/organização registrados, licença, repositório, CI |
-| **1 — MVP desktop** | `wikora-core` (parser + links tipados), índice + busca, editor, backlinks, grafo, **MCP + caixa de revisão**, auditoria |
+| **1 — MVP desktop** | `wikora-core` (parser + links tipados), índice + busca, editor, backlinks, grafo, **MCP + caixa de revisão**, auditoria. Entregas: (a) índice SQLite e comando `wikora` no terminal (**feito**); (b) propostas e auditoria; (c) servidor `wikorad` com MCP e chaves de API; (d) aplicativo desktop (Tauri + React) |
 | **2 — Agentes** | Chat, WikoraBot (Ollama), busca semântica, Uploads, Compile, Skills, Task Center completo, plugins, sync P2P |
 | **3 — Premium** | Site, contas, assinaturas (Stripe), sync em nuvem, IA hospedada, Users & Permissions de equipe |
 | **4 — Expansão** | Mobile, colaboração em tempo real, publicação web, importador do Obsidian (opcional) |
