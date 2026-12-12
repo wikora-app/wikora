@@ -1,0 +1,24 @@
+# Rust
+/target/
+
+# Segredos: nunca versionar chaves, tokens ou senhas
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+secrets/
+
+# Dados de execução dentro de cofres (índice, auditoria, propostas)
+.wikora/
+
+# Front-end (Fases seguintes)
+node_modules/
+dist/
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
