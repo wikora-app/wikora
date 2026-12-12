@@ -2,12 +2,16 @@
 
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use clap::{Parser, Subcommand};
-use wikora_core::{Author, Note, NoteType, Severity, Vault, list_note_files};
+use wikora_core::{
+    AuditEntry, AuditLog, Author, Note, NoteId, NoteType, ProposalStore, Severity, Vault, frontmatter,
+    list_note_files,
+};
 use wikora_index::{DATA_DIR, Freshness, Index};
 
 #[derive(Parser)]
@@ -71,6 +75,93 @@ enum Cmd {
     },
     /// Mostra um resumo do cofre
     Status,
+    /// Propõe uma mudança para revisão, como um agente faria (nada é gravado até alguém aceitar)
+    Propose {
+        #[command(subcommand)]
+        action: ProposeCmd,
+    },
+    /// Revisa propostas: lista as pendentes, mostra o diff, aceita ou rejeita
+    Review {
+        #[command(subcommand)]
+        action: Option<ReviewCmd>,
+    },
+    /// Mostra o log de auditoria, do mais recente para o mais antigo
+    Audit {
+        /// Número máximo de entradas
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum ProposeCmd {
+    /// Propõe criar uma nota nova
+    New {
+        /// Título da nota
+        title: String,
+        /// Tipo: note, person, project, decision, source, task ou memory
+        #[arg(long = "type", default_value = "note")]
+        kind: String,
+        /// Tags separadas por vírgula
+        #[arg(long, value_delimiter = ',')]
+        tags: Vec<String>,
+        /// Corpo da nota (Markdown)
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        /// Arquivo com o corpo da nota (`-` lê da entrada padrão)
+        #[arg(long, value_name = "ARQUIVO")]
+        body_file: Option<PathBuf>,
+        /// Quem propõe (padrão: WIKORA_AGENT ou agent:cli)
+        #[arg(long = "as", value_name = "AUTOR")]
+        actor: Option<String>,
+        /// Por que a mudança é proposta
+        #[arg(long, default_value = "")]
+        summary: String,
+    },
+    /// Propõe trocar o corpo de uma nota existente (o frontmatter é mantido)
+    Edit {
+        /// Título ou ID da nota
+        note: String,
+        /// Novo corpo da nota (Markdown)
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        /// Arquivo com o novo corpo (`-` lê da entrada padrão)
+        #[arg(long, value_name = "ARQUIVO")]
+        body_file: Option<PathBuf>,
+        /// Quem propõe (padrão: WIKORA_AGENT ou agent:cli)
+        #[arg(long = "as", value_name = "AUTOR")]
+        actor: Option<String>,
+        /// Por que a mudança é proposta
+        #[arg(long, default_value = "")]
+        summary: String,
+    },
+}
+
+#[derive(Subcommand)]
+enum ReviewCmd {
+    /// Lista as propostas pendentes (é o padrão de `wikora review`)
+    List,
+    /// Mostra uma proposta e o diff do que ela muda
+    Show {
+        /// ID da proposta (ou o começo dele)
+        id: String,
+    },
+    /// Aceita a proposta e aplica a mudança no cofre
+    Accept {
+        /// ID da proposta (ou o começo dele)
+        id: String,
+        /// Aplica mesmo que a nota tenha mudado depois da proposta
+        #[arg(long)]
+        force: bool,
+    },
+    /// Rejeita a proposta sem mexer no cofre
+    Reject {
+        /// ID da proposta (ou o começo dele)
+        id: String,
+        /// Motivo da rejeição (fica no log de auditoria)
+        #[arg(long)]
+        reason: Option<String>,
+    },
 }
 
 type CmdResult = Result<u8, String>;
@@ -97,6 +188,9 @@ fn run(cli: Cli) -> CmdResult {
         Cmd::Search { query, limit } => search(&vault_root(&cli.vault, true)?, &query.join(" "), limit),
         Cmd::Links { note } => links(&vault_root(&cli.vault, true)?, &note.join(" ")),
         Cmd::Status => status(&vault_root(&cli.vault, true)?),
+        Cmd::Propose { action } => propose(&vault_root(&cli.vault, true)?, action),
+        Cmd::Review { action } => review(&vault_root(&cli.vault, true)?, action.unwrap_or(ReviewCmd::List)),
+        Cmd::Audit { limit } => audit(&vault_root(&cli.vault, true)?, limit),
     }
 }
 
@@ -201,14 +295,17 @@ fn new_note(
         ));
     }
 
+    let actor = author.to_string();
     let mut note = Note::new(title, kind, author, format!("# {title}\n\n"));
-    note.meta.tags = tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    note.meta.tags = clean_tags(tags);
     let folder = root.join(dir);
     fs::create_dir_all(&folder).map_err(|e| format!("não consegui criar {}: {e}", folder.display()))?;
     let path = unique_path(&folder, &slugify(title));
     write(&path, &note.render().map_err(|e| e.to_string())?)?;
+    let rel = path.strip_prefix(root).unwrap_or(&path).display().to_string();
+    AuditLog::for_vault(root).append(&AuditEntry::new(actor, "create", &rel, "ok")).map_err(err)?;
     let _ = index.ensure_fresh(root);
-    println!("Nota criada: {}", path.strip_prefix(root).unwrap_or(&path).display());
+    println!("Nota criada: {rel}");
     println!("  id: {}", note.meta.id);
     Ok(0)
 }
@@ -322,6 +419,196 @@ fn status(root: &Path) -> CmdResult {
         }
     );
     Ok(0)
+}
+
+fn propose(root: &Path, action: ProposeCmd) -> CmdResult {
+    let store = ProposalStore::for_vault(root);
+    let p = match action {
+        ProposeCmd::New { title, kind, tags, body, body_file, actor, summary } => {
+            let title = title.trim().to_string();
+            if title.is_empty() {
+                return Err("o título não pode ser vazio".into());
+            }
+            let kind: NoteType = kind.parse().map_err(err)?;
+            let actor = resolve_actor(actor)?;
+            let body = read_body(body, body_file)?.filter(|b| !b.trim().is_empty());
+            let mut note =
+                Note::new(&title, kind, actor.clone(), body.unwrap_or_else(|| format!("# {title}\n\n")));
+            note.meta.tags = clean_tags(tags);
+            let content = note.render().map_err(err)?;
+            let rel = free_note_path(root, &store, &slugify(&title))?;
+            store.propose_create(&actor, &summary, &rel, &content).map_err(err)?
+        }
+        ProposeCmd::Edit { note, body, body_file, actor, summary } => {
+            let actor = resolve_actor(actor)?;
+            let body = read_body(body, body_file)?.ok_or("informe o novo corpo com --body ou --body-file")?;
+            let (index, _) = open_fresh(root)?;
+            let row = one_note(&index, &note)?;
+            let abs = root.join(&row.path);
+            let current =
+                fs::read_to_string(&abs).map_err(|e| format!("não consegui ler {}: {e}", abs.display()))?;
+            let (_, old_body) = frontmatter::split(&current).map_err(err)?;
+            let offset = old_body.as_ptr() as usize - current.as_ptr() as usize;
+            let mut new_body = body;
+            if !new_body.starts_with('\n') {
+                new_body.insert(0, '\n');
+            }
+            if !new_body.ends_with('\n') {
+                new_body.push('\n');
+            }
+            let content = format!("{}{new_body}", &current[..offset]);
+            let id = NoteId::parse(&row.id).map_err(err)?;
+            store.propose_update(&actor, &summary, &id, &content).map_err(err)?
+        }
+    };
+    println!("Proposta criada: {} ({} {})", p.id, p.change.label_pt(), p.change.path());
+    println!("Nada foi gravado no cofre ainda. Revise com: wikora review show {}", short(&p.id));
+    Ok(0)
+}
+
+fn review(root: &Path, action: ReviewCmd) -> CmdResult {
+    let store = ProposalStore::for_vault(root);
+    match action {
+        ReviewCmd::List => {
+            let pending = store.pending().map_err(err)?;
+            if pending.is_empty() {
+                println!("Nenhuma proposta pendente.");
+                return Ok(0);
+            }
+            println!("{} proposta(s) pendente(s):", pending.len());
+            for p in &pending {
+                let summary =
+                    if p.summary.is_empty() { String::new() } else { format!(" — {}", p.summary) };
+                println!(
+                    "  {}  {}  {} {}  “{}”{summary}",
+                    short(&p.id),
+                    p.actor,
+                    p.change.label_pt(),
+                    p.change.path(),
+                    p.title().unwrap_or_default()
+                );
+            }
+            println!("\nVeja o que muda com: wikora review show <id>");
+        }
+        ReviewCmd::Show { id } => {
+            let p = store.get(&id).map_err(err)?;
+            println!("Proposta {}  ({})", p.id, p.status.label_pt());
+            println!("De: {} · em {}", p.actor, p.created);
+            if !p.summary.is_empty() {
+                println!("Resumo: {}", p.summary);
+            }
+            println!(
+                "Ação: {} {}  “{}”\n",
+                p.change.label_pt(),
+                p.change.path(),
+                p.title().unwrap_or_default()
+            );
+            let d = store.diff(&p, 3).map_err(err)?;
+            print!("{}", if d.is_empty() { "(sem diferenças)\n".to_string() } else { d });
+            println!(
+                "\nAceitar: wikora review accept {0} · Rejeitar: wikora review reject {0}",
+                short(&p.id)
+            );
+        }
+        ReviewCmd::Accept { id, force } => {
+            let by = resolve_author(None)?;
+            let p = store.accept(&id, &by, force).map_err(|e| match e {
+                wikora_core::Error::Conflict(m) => {
+                    format!("{m}. Para aplicar mesmo assim: wikora review accept {id} --force")
+                }
+                other => other.to_string(),
+            })?;
+            let _ = open_fresh(root);
+            println!("Proposta aceita: {} ({} {})", short(&p.id), p.change.label_pt(), p.change.path());
+        }
+        ReviewCmd::Reject { id, reason } => {
+            let by = resolve_author(None)?;
+            let p = store.reject(&id, &by, reason.as_deref()).map_err(err)?;
+            println!("Proposta rejeitada: {}. Nada foi alterado no cofre.", short(&p.id));
+        }
+    }
+    Ok(0)
+}
+
+fn audit(root: &Path, limit: usize) -> CmdResult {
+    let entries = AuditLog::for_vault(root).recent(limit).map_err(err)?;
+    if entries.is_empty() {
+        println!("O log de auditoria está vazio.");
+        return Ok(0);
+    }
+    for e in &entries {
+        let prop = e.proposal_id.as_deref().map(|p| format!("  (proposta {})", short(p))).unwrap_or_default();
+        let detail = e.detail.as_deref().map(|d| format!(" — {d}")).unwrap_or_default();
+        println!("{}  {}  {}  {}  {}{prop}{detail}", e.ts, e.actor, e.action, e.result, e.target);
+    }
+    Ok(0)
+}
+
+/// Nota única pelo título ou ID, com mensagens claras quando não há ou há várias.
+fn one_note(index: &Index, ident: &str) -> Result<wikora_index::NoteRow, String> {
+    let mut found = index.resolve(ident).map_err(err)?;
+    match found.len() {
+        0 => Err(format!("nenhuma nota com o título ou ID “{ident}”")),
+        1 => Ok(found.remove(0)),
+        n => Err(format!(
+            "há {n} notas com o título “{ident}”; use o ID: {}",
+            found.iter().map(|r| r.id.as_str()).collect::<Vec<_>>().join(", ")
+        )),
+    }
+}
+
+/// Caminho livre para uma nota nova: nem existe no disco nem já foi proposto.
+fn free_note_path(root: &Path, store: &ProposalStore, slug: &str) -> Result<String, String> {
+    let taken: Vec<String> =
+        store.pending().map_err(err)?.iter().map(|p| p.change.path().to_string()).collect();
+    let mut i = 1;
+    loop {
+        let rel = if i == 1 { format!("notes/{slug}.md") } else { format!("notes/{slug}-{i}.md") };
+        if !root.join(&rel).exists() && !taken.contains(&rel) {
+            return Ok(rel);
+        }
+        i += 1;
+    }
+}
+
+fn read_body(body: Option<String>, file: Option<PathBuf>) -> Result<Option<String>, String> {
+    if body.is_some() {
+        return Ok(body);
+    }
+    match file {
+        None => Ok(None),
+        Some(p) if p.as_os_str() == "-" => {
+            let mut s = String::new();
+            std::io::stdin()
+                .read_to_string(&mut s)
+                .map_err(|e| format!("não consegui ler a entrada padrão: {e}"))?;
+            Ok(Some(s))
+        }
+        Some(p) => {
+            fs::read_to_string(&p).map(Some).map_err(|e| format!("não consegui ler {}: {e}", p.display()))
+        }
+    }
+}
+
+fn resolve_actor(explicit: Option<String>) -> Result<Author, String> {
+    explicit
+        .or_else(|| env::var("WIKORA_AGENT").ok())
+        .unwrap_or_else(|| "agent:cli".to_string())
+        .parse::<Author>()
+        .map_err(err)
+}
+
+fn clean_tags(tags: Vec<String>) -> Vec<String> {
+    tags.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+}
+
+/// Começo do ID, suficiente para digitar nos comandos.
+fn short(id: &str) -> &str {
+    &id[..id.len().min(12)]
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
 }
 
 fn open_fresh(root: &Path) -> Result<(Index, Freshness), String> {

@@ -16,17 +16,25 @@
 //! assert_eq!(de_volta.links().len(), 1);
 //! ```
 
+pub mod audit;
+pub mod diff;
 pub mod error;
 pub mod frontmatter;
 pub mod id;
 pub mod link;
 pub mod note;
+pub mod proposal;
 pub mod vault;
 
+pub use audit::{AuditEntry, AuditLog};
+pub use diff::{DiffLine, diff_lines, unified};
 pub use error::{Error, Result};
 pub use id::NoteId;
 pub use link::{Link, LinkSource, LinkTarget, RelType, extract_links};
 pub use note::{AiInfo, Author, AuthorKind, DeclaredLink, Meta, Note, NoteType, Review, Status, Timestamp};
+pub use proposal::{
+    Change, Decision, Proposal, ProposalStatus, ProposalStore, content_hash, set_review, validate_note_path,
+};
 pub use vault::{
     Diagnostic, Edge, Graph, NoteFile, Severity, Unresolved, UnresolvedKind, Vault, VaultNote,
     list_note_files,

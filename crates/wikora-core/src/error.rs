@@ -29,6 +29,22 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error("JSON inválido: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("proposta inválida: {0}")]
+    InvalidProposal(String),
+    #[error("nenhuma proposta pendente com o ID “{0}”")]
+    ProposalNotFound(String),
+    #[error("o início de ID “{0}” combina com mais de uma proposta; use mais caracteres")]
+    ProposalAmbiguous(String),
+    #[error("conflito: {0}")]
+    Conflict(String),
+}
+
+impl Error {
+    pub(crate) fn io(path: impl Into<PathBuf>, source: std::io::Error) -> Self {
+        Error::Io { path: path.into(), source }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
